@@ -1,0 +1,203 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TwinSync-CPS Live Dashboard</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 24px;
+            font-family: Arial, sans-serif;
+            background: #101827;
+            color: #f1f5f9;
+        }
+
+        h1 { margin-bottom: 6px; }
+        .subtitle { color: #94a3b8; margin-bottom: 24px; }
+
+        .status {
+            padding: 12px;
+            border-radius: 8px;
+            background: #1e293b;
+            margin-bottom: 20px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+        }
+
+        .card {
+            background: #1e293b;
+            border-radius: 12px;
+            padding: 18px;
+            min-width: 0;
+        }
+
+        .chart {
+            height: 260px;
+        }
+
+        h2 {
+            font-size: 18px;
+            margin-top: 0;
+        }
+
+        @media (max-width: 800px) {
+            .grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+
+<body>
+    <h1>TwinSync-CPS</h1>
+    <div class="subtitle">
+        Live Robot State Estimation — Raspberry Pi
+    </div>
+
+    <div class="status" id="status">
+        Connecting to dashboard...
+    </div>
+
+    <div class="grid" id="charts"></div>
+
+    <script>
+        const jointNames = ["Joint 1", "Joint 2", "Joint 3", "Joint 4"];
+        const history = 100;
+        const charts = [];
+
+        const container = document.getElementById("charts");
+
+        for (let i = 0; i < 4; i++) {
+            container.innerHTML += `
+                <div class="card">
+                    <h2>${jointNames[i]} — Angle</h2>
+                    <div class="chart">
+                        <canvas id="angle${i}"></canvas>
+                    </div>
+                </div>
+                <div class="card">
+                    <h2>${jointNames[i]} — Angular Velocity</h2>
+                    <div class="chart">
+                        <canvas id="velocity${i}"></canvas>
+                    </div>
+                </div>`;
+        }
+
+        for (let i = 0; i < 4; i++) {
+            charts.push({
+                angle: new Chart(document.getElementById(`angle${i}`), {
+                    type: "line",
+                    data: {
+                        labels: [],
+                        datasets: [
+                            {
+                                label: "Raw angle (°)",
+                                data: [],
+                                borderColor: "#f97316",
+                                pointRadius: 0,
+                                borderWidth: 2
+                            },
+                            {
+                                label: "Filtered angle (°)",
+                                data: [],
+                                borderColor: "#38bdf8",
+                                pointRadius: 0,
+                                borderWidth: 2
+                            }
+                        ]
+                    },
+                    options: chartOptions()
+                }),
+
+                velocity: new Chart(document.getElementById(`velocity${i}`), {
+                    type: "line",
+                    data: {
+                        labels: [],
+                        datasets: [
+                            {
+                                label: "Raw velocity (°/s)",
+                                data: [],
+                                borderColor: "#f97316",
+                                pointRadius: 0,
+                                borderWidth: 2
+                            },
+                            {
+                                label: "Filtered velocity (°/s)",
+                                data: [],
+                                borderColor: "#4ade80",
+                                pointRadius: 0,
+                                borderWidth: 2
+                            }
+                        ]
+                    },
+                    options: chartOptions()
+                })
+            });
+        }
+
+        function chartOptions() {
+            return {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { intersect: false, mode: "index" },
+                scales: {
+                    x: {
+                        ticks: { color: "#94a3b8", maxTicksLimit: 6 },
+                        title: { display: true, text: "Sample", color: "#cbd5e1" }
+                    },
+                    y: {
+                        ticks: { color: "#94a3b8" },
+                        title: { display: true, text: "Value", color: "#cbd5e1" }
+                    }
+                },
+                plugins: {
+                    legend: { labels: { color: "#f1f5f9" } }
+                }
+            };
+        }
+
+        async function updateDashboard() {
+            try {
+                const response = await fetch("/api/data");
+                if (!response.ok) throw new Error("API unavailable");
+
+                const result = await response.json();
+
+                document.getElementById("status").textContent =
+                    `Connected | Samples: ${result.count} | ` +
+                    `Latest packet: ${result.last_update || "Waiting for data"}`;
+
+                for (let i = 0; i < 4; i++) {
+                    const angleChart = charts[i].angle;
+                    const velocityChart = charts[i].velocity;
+
+                    angleChart.data.labels = result.time;
+                    angleChart.data.datasets[0].data = result.raw_angles[i];
+                    angleChart.data.datasets[1].data = result.filtered_angles[i];
+
+                    velocityChart.data.labels = result.time;
+                    velocityChart.data.datasets[0].data = result.raw_velocities[i];
+                    velocityChart.data.datasets[1].data = result.filtered_velocities[i];
+
+                    angleChart.update("none");
+                    velocityChart.update("none");
+                }
+            } catch (error) {
+                document.getElementById("status").textContent =
+                    "Waiting for dashboard API: " + error.message;
+            }
+        }
+
+        updateDashboard();
+        setInterval(updateDashboard, 200);
+    </script>
+</body>
+</html>
